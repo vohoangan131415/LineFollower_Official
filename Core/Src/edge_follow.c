@@ -72,3 +72,4 @@ uint8_t EdgeFollow_IsLost(void)
 {
     return lost_flag;
 }
+void EdgeFollow_SetSetpoint(int16_t l, int16_t r) { sp_left = l; sp_right = r; }

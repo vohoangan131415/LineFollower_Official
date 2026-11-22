@@ -22,8 +22,8 @@
 
 /* Diem dat mac dinh: |vi tri mep| khi xe nam chinh giua vach.
  * Ly thuyet = 13 mm / P(mm) * 1000. NEN DO THUC TE (xem huong dan) */
-#define EDGE_SP_LEFT_DEFAULT      1300
-#define EDGE_SP_RIGHT_DEFAULT     1300
+#define EDGE_SP_LEFT_DEFAULT      0
+#define EDGE_SP_RIGHT_DEFAULT     0
 
 typedef enum {
     EDGE_SIDE_LEFT  = -1,   // Bam mep TRAI  (vi du: nhanh tren, 1 kg)
@@ -62,5 +62,5 @@ int16_t EdgeFollow_GetError(const volatile uint16_t *norm, EdgeSide_t side);
  * @brief  1 neu lan goi EdgeFollow_GetError gan nhat khong thay mep
  */
 uint8_t EdgeFollow_IsLost(void);
-
+void EdgeFollow_SetSetpoint(int16_t l, int16_t r) ;
 #endif /* INC_EDGE_FOLLOW_H_ */

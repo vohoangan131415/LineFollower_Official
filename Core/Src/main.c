@@ -1,3 +1,4 @@
+
 /* USER CODE BEGIN Header */
 	/**
 		******************************************************************************
@@ -52,10 +53,10 @@ TIM_HandleTypeDef htim4;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-	// --- THÔNG S? Ð?NG CO & ENCODER ---
-	#define ENCODER_PPR             11      // Xung/vòng c?a dia t?
+	// --- TH?NG S? ??NG CO & ENCODER ---
+	#define ENCODER_PPR             11      // Xung/v?ng c?a dia t?
 	#define GEAR_RATIO              35.5f   // T? s? truy?n h?p s? th?c t?
-	#define TOTAL_PULSES_PER_REV    (ENCODER_PPR * 4.0f * GEAR_RATIO) // 11 * 4 * 35.5 = 1562.0 xung/vòng
+	#define TOTAL_PULSES_PER_REV    (ENCODER_PPR * 4.0f * GEAR_RATIO) // 11 * 4 * 35.5 = 1562.0 xung/v?ng
 	// ===== NHIEM VU: DUNG CHO TAI -> DI TIEP -> DUNG O DICH =====
 	#define WHEEL_D_MM       67.0f    // << DO LAI duong kinh banh (mm)
 	#define MM_PER_PULSE     (3.14159265f * WHEEL_D_MM / TOTAL_PULSES_PER_REV)
@@ -72,11 +73,11 @@ UART_HandleTypeDef huart1;
 	#define END_SLOW_MM      4200.0f  // (tinh tu luc roi vach tai hang) bat dau chay cham
 	#define END_ARM_MM       4500.0f  // (tinh tu luc roi vach tai hang) moi bat phat hien het line
 	#define END_STOP_MM      45.0f    // Di them sau khi het line (chinh de dung dung dau mut)
-	#define EDGE_OFF_MM  2600.0f   // (tính t? lúc r?i ch? t?i) quay l?i bám tâm, ch?nh theo th?c t?
-	#define FORK_MIN_MM    1800.0f   // chua cho phép b?t mép tru?c m?c này (tránh b?t nh?m)
+	#define EDGE_OFF_MM  2300.0f   // (t?nh t? l?c r?i ch? t?i) quay l?i b?m t?m, ch?nh theo th?c t? (2300)
+	#define FORK_MIN_MM    2040.0f   // chua cho ph?p b?t m?p tru?c m?c n?y (tr?nh b?t nh?m) 1980
 	#define FORK_N_BLACK   3         // N = n_don + 1, di?n sau khi do
-	#define FORK_CNT       10         // s? lu?t ng?t liên ti?p (3 x 2 ms) d? l?c nhi?u
-	#define FORK_FORCE_MM  99999.0f   // quá m?c này mà chua th?y thì v?n ép b?t mép
+	#define FORK_CNT       3	      // s? lu?t ng?t li?n ti?p (3 x 2 ms) d? l?c nhi?u
+	#define FORK_FORCE_MM  99999.0f   // qu? m?c n?y m? chua th?y th? v?n ?p b?t m?p
 
 	typedef enum {
 			ST_RUN_TO_LOAD = 0,   // 0: chay den vach tai hang
@@ -94,28 +95,67 @@ UART_HandleTypeDef huart1;
 	volatile float rpm_L = 0.0f;
 	volatile float rpm_R = 0.0f;
 
-	// --- DÀN C?M BI?N RPR-220 & BÁM LINE ---
+	// --- D?N C?M BI?N RPR-220 & B?M LINE ---
 	volatile uint16_t adc_sensor[NUM_SENSORS];   // Buffer nh?n d? li?u ADC DMA
-	volatile uint16_t sensor_norm[NUM_SENSORS];  // M?ng chu?n hóa (0 -> 1000)
+	volatile uint16_t sensor_norm[NUM_SENSORS];  // M?ng chu?n h?a (0 -> 1000)
 	volatile int16_t  line_pos_error = 0;
 	volatile int16_t  prev_line_error = 0;
 	volatile uint8_t  calib_completed = 0;
 	volatile float current_weight_g = 0.0f;
 	uint32_t last_hx711_tick = 0;
 
-	// H? s? bám line th? nghi?m
-	#define BASE_DUTY               30.0f   // M?c t?c d? n?n có t?i 2kg (%)
-	#define KP_LINE                 0.007f  // H? s? P
-	#define KD_LINE                 0.0003f // H? s? D
-	#define MAX_STEER               11.0f   // K?p biên lái vi sai an toàn (%)
+	/// --- TOC DO MUC TIEU (RPM) & PD VONG NGOAI ---
+	#define BASE_RPM                80.0f   // T?c d? du?ng th?ng
+	#define CURVE_RPM               35.0f   // T?c d? vào Cua 1 & Cua 2
+	#define EDGE_RPM                30.0f   // T?c d? bám mép ngã ba
+	#define CRAWL_RPM               28.4f   // T?c d? bò d?ng tr?m cân / v? dích
+	#define RPM_RAMP_STEP           0.04f    // H? nh? t? 1.2f xu?ng 0.8f d? 2 bánh tang t?c d?ng d?u
 
-	// Giao ti?p UART lên MATLAB
+	#define KP_LINE_RPM             0.03f   // Gi? 0.30f khi di th?ng
+	#define KD_LINE_RPM             0.005f  // Êm góc cua 0.009
+	#define MAX_STEER_RPM           36.0f   // M? t? 22.0f lên 30.0f d? khi nhân 1.5f không b? c?t c?t!
+	//#define MIN_WHEEL_DUTY          10.0f   // H? t? 14.0f xu?ng 10.0f d? bánh trong phanh xu?ng du?c 2 RPM
+	// --- Vung khuc cua tinh tu luc roi tram can (s = dist - d_leave) ---
+	#define CURVE1_START_MM  360.0f   // Bat dau cung cua 1 (Dist ~ 2330 mm)
+	#define CURVE1_END_MM    1940.0f  // Ket thuc cung cua 1 truoc nga ba (Dist ~ 4130 mm) 1800
+	#define CURVE2_START_MM  2100.0f  // Ngay khi tat bam mep (EDGE_OFF_MM) la vao cua 2 (2400)
+	#define CURVE2_END_MM    3300.0f  // Het cua 2, ra duong thang ve dich (Dist ~ 5480 mm) (3300)
+
+	// --- BO PI SO 1: KENH L (htim2 - Banh Phai thuc te) ---
+//// --- BO PI SO 1: KENH L (htim2 - Banh Phai thuc te) ---
+//	#define KP_VEL_L                0.45f   // Tang t? 0.30f lên 0.45f d? PI dáp ?ng nhanh g?p ru?i
+//	#define KI_VEL_L                5.5f
+//	#define DEADBAND_L              14.8f
+
+//	// --- BO PI SO 2: KENH R (htim3 - Banh Trai thuc te) ---
+//	#define KP_VEL_R                0.48f   // Tang t? 0.32f lên 0.48f
+//	#define KI_VEL_R                5.8f
+//	#define DEADBAND_R              15.0f
+#define MIN_WHEEL_DUTY          5.0f    // Ha tu 10.0f -> 0.0f de banh trong phanh sau hon khi vao cua
+#define MAX_WHEEL_DUTY          80.0f
+
+// --- BO PI SO 1: KENH L (htim2 - Banh Phai thuc te) ---
+#define KV_FF_L                 0.45f
+#define KP_VEL_L                0.045f
+#define KI_VEL_L                8.7f
+#define DEADBAND_L              14.8f
+
+// --- BO PI SO 2: KENH R (htim3 - Banh Trai thuc te) ---
+#define KV_FF_R                 0.45f
+#define KP_VEL_R                0.04f
+#define KI_VEL_R                8.1f
+#define DEADBAND_R              15.0f
+
+// --- DONG BO CHEO (CROSS-COUPLED P) ---
+#define K_SYNC                  0.50f
+
+	// Giao ti?p UART l?n MATLAB
 	volatile uint8_t tx_ready = 0;
 	char tx_buffer[128];
 typedef enum {
-    WEIGHT_STATE_IDLE = 0,    // Bàn cân tr?ng
-    WEIGHT_STATE_SETTLING,    // Ðang ch? tay ngu?i buông ra ?n d?nh
-    WEIGHT_STATE_LOCKED       // Ðã khóa c?ng lo?i hàng
+    WEIGHT_STATE_IDLE = 0,    // B?n c?n tr?ng
+    WEIGHT_STATE_SETTLING,    // ?ang ch? tay ngu?i bu?ng ra ?n d?nh
+    WEIGHT_STATE_LOCKED       // ?? kh?a c?ng lo?i h?ng
 } WeightState_t;
 
 typedef enum {
@@ -131,14 +171,15 @@ volatile uint8_t is_weight_locked = 0;
 
 static uint32_t settle_start_tick = 0;
 static uint8_t edge_latched = 0, cnt_fork = 0;
-static float d_latch;                                   // khai báo c?nh edge_latched
+static float d_latch;                                   // khai b?o c?nh edge_latched
 
 // B? d?m debounce ?n d?nh m?u
 static uint8_t stable_count_1kg = 0;
 static uint8_t stable_count_2kg = 0;
 
-// C? telemetry (c?t B_Stat): 0 = bám tâm (chua có t?i), 1 = dang bám mép
+// C? telemetry (c?t B_Stat): 0 = b?m t?m (chua c? t?i), 1 = dang b?m m?p
 volatile uint8_t edge_active = 0;
+volatile uint8_t in_curve = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -162,46 +203,101 @@ static int16_t enc_last_L = 0, enc_last_R = 0;
 
 static void Encoder_Update(void)     // Goi moi 2 ms, KHONG xoa bo dem
 {
-    int16_t cL = (int16_t)__HAL_TIM_GET_COUNTER(&htim2);
-    int16_t cR = (int16_t)__HAL_TIM_GET_COUNTER(&htim3);
-    int16_t dL = (int16_t)(cL - enc_last_L);  enc_last_L = cL;
-    int16_t dR = (int16_t)(cR - enc_last_R);  enc_last_R = cR;
-    enc_acc_L += (dL < 0) ? -dL : dL;
-    enc_acc_R += (dR < 0) ? -dR : dR;
+    int16_t cL = (int16_t)__HAL_TIM_GET_COUNTER(&htim2); // TIM3 = Bánh Trái th?t
+    int16_t cR = (int16_t)__HAL_TIM_GET_COUNTER(&htim3); // TIM2 = Bánh Ph?i th?t
+    int16_t dL = (int16_t)(cL - enc_last_L);  enc_last_L = cL; 
+    int16_t dR = (int16_t)(cR - enc_last_R);  enc_last_R = cR; 
+    enc_acc_L += (dL < 0) ? -dL : dL; 
+    enc_acc_R += (dR < 0) ? -dR : dR; 
 }
 
-static float Dist_mm(void)
+static float Dist_mm(void) 
 {
-    return 0.5f * (float)(enc_acc_L + enc_acc_R) * MM_PER_PULSE;
+    return 0.5f * (float)(enc_acc_L + enc_acc_R) * MM_PER_PULSE; 
 }
 
-static uint8_t All_White(void)
+static uint8_t All_White(void) 
 {
-    for (uint8_t i = 0; i < NUM_SENSORS; i++)
-        if (sensor_norm[i] >= WHITE_THRESH) return 0;
-    return 1;
+    for (uint8_t i = 0; i < NUM_SENSORS; i++) 
+        if (sensor_norm[i] >= WHITE_THRESH) return 0; 
+    return 1; 
 }
 
-// --- PD dung chung ---
-static uint8_t pd_tick = 0;
-static float   pd_filt = 0.0f;
-static int16_t pd_prev = 0;
 
-static void PD_Reset(int16_t e) { pd_prev = e; pd_filt = 0.0f; pd_tick = 0; }
+// --- PD vòng ngoài (tính d? l?ch RPM) & PI vòng trong (khóa t?c d? t?ng bánh) ---
+static uint8_t pd_tick = 0; 
+static float   pd_filt = 0.0f; 
+static int16_t pd_prev = 0; 
+static float   ui_L = 0.0f, ui_R = 0.0f;
 
-static float PD_Steer(int16_t e)
+static void PD_Reset(int16_t e) { pd_prev = e; pd_filt = 0.0f; pd_tick = 0; } 
+static void PI_Vel_Reset(void)  { ui_L = 0.0f; ui_R = 0.0f; }
+static float pd_kp_scale = 1.0f;       // d?t tru?c PD_Steer_RPM
+static float PD_Steer_RPM(int16_t e)
 {
-    if (++pd_tick >= 5)   // Tinh D moi 10 ms
+    if (++pd_tick >= 5)   // Tính khâu D m?i 10 ms[cite: 6]
     {
         pd_tick = 0;
         float d_raw = (float)(e - pd_prev) / 0.010f;
         pd_prev = e;
-        pd_filt += 0.3f * (d_raw - pd_filt);
+        pd_filt += 0.25f * (d_raw - pd_filt);   // L?c nhi?u mu?t hon (0.25f thay vì 0.5f)
     }
-    float u = KP_LINE * (float)e + KD_LINE * pd_filt;
-    if (u >  MAX_STEER) u =  MAX_STEER;
-    if (u < -MAX_STEER) u = -MAX_STEER;
+		
+		float kd_now = edge_active ? 0.002f : KD_LINE_RPM;
+		float u = (pd_kp_scale * KP_LINE_RPM * (float)e) + (kd_now * pd_filt);
+    //float u = pd_kp_scale * (KP_LINE_RPM * (float)e + KD_LINE_RPM * pd_filt);
+
+    if (u >  MAX_STEER_RPM) u =  MAX_STEER_RPM;
+    if (u < -MAX_STEER_RPM) u = -MAX_STEER_RPM;
     return u;
+}
+static void Vel_Sync_Step(float tgt_L, float tgt_R, float *duty_L, float *duty_R, float dt)
+{
+    if (tgt_L <= 0.1f && tgt_R <= 0.1f)
+    {
+        ui_L = 0.0f; ui_R = 0.0f;
+        *duty_L = 0.0f; *duty_R = 0.0f;
+        return;
+    }
+
+    // 1. Sai so tung banh & sai so dong bo cheo
+    float err_L  = tgt_L - rpm_L;
+    float err_R  = tgt_R - rpm_R;
+    float u_sync = K_SYNC * (err_L - err_R);
+
+    // 2. Feedforward tinh RIENG cho tung banh theo tgt_L / tgt_R
+    float ff_L = (tgt_L > 0.5f) ? (DEADBAND_L + KV_FF_L * tgt_L) : 0.0f;
+    float ff_R = (tgt_R > 0.5f) ? (DEADBAND_R + KV_FF_R * tgt_R) : 0.0f;
+
+    // 3. Dau ra du kien (kiem tra Anti-Windup)
+    float out_L = ff_L + (KP_VEL_L * err_L) + ui_L + u_sync;
+    float out_R = ff_R + (KP_VEL_R * err_R) + ui_R - u_sync;
+
+    // 4. Cap nhat tich phan I co chong bao hoa (Clamping)
+    if (!((out_L >= MAX_WHEEL_DUTY && err_L > 0.0f) || (out_L <= MIN_WHEEL_DUTY && err_L < 0.0f)))
+    {
+        ui_L += KI_VEL_L * err_L * dt;
+        if (ui_L >  30.0f) ui_L =  30.0f;
+        if (ui_L < -35.0f) ui_L = -35.0f;
+    }
+    if (!((out_R >= MAX_WHEEL_DUTY && err_R > 0.0f) || (out_R <= MIN_WHEEL_DUTY && err_R < 0.0f)))
+    {
+        ui_R += KI_VEL_R * err_R * dt;
+        if (ui_R >  30.0f) ui_R =  30.0f;
+        if (ui_R < -35.0f) ui_R = -35.0f;
+    }
+
+    // 5. Tong hop & kep gioi han
+    float dL = ff_L + (KP_VEL_L * err_L) + ui_L + u_sync;
+    float dR = ff_R + (KP_VEL_R * err_R) + ui_R - u_sync;
+
+    if (dL < MIN_WHEEL_DUTY) dL = MIN_WHEEL_DUTY;
+    if (dL > MAX_WHEEL_DUTY) dL = MAX_WHEEL_DUTY;
+    if (dR < MIN_WHEEL_DUTY) dR = MIN_WHEEL_DUTY;
+    if (dR > MAX_WHEEL_DUTY) dR = MAX_WHEEL_DUTY;
+
+    *duty_L = dL;
+    *duty_R = dR;
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
@@ -223,142 +319,301 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     float dist = Dist_mm();
     dist_dbg = dist;
     line_pos_error = RPR220_Get_Error(adc_sensor, sensor_norm);
+//    int16_t err_01mm = RPR220_Error_To_01mm(line_pos_error);
+		int16_t err_01mm = edge_active ? (line_pos_error / 10) : RPR220_Error_To_01mm(line_pos_error);
+   // 3. MAY TRANG THAI
+    static uint8_t cnt_mark = 0, cnt_end = 0, edge_prev = 0; 
+    static float   d_mark = 0.0f, d_leave = 0.0f, d_end = 0.0f, rpm_cmd = 0.0f; 
 
-    // 3. MAY TRANG THAI
-    static uint8_t cnt_mark = 0, cnt_end = 0, edge_prev = 0;
-    static float   d_mark = 0.0f, d_leave = 0.0f, d_end = 0.0f, spd_cmd = 0.0f;
+    float   rpm_target = BASE_RPM;
+    float   steer_rpm  = 0.0f;
+    uint8_t drive = 1; 
 
-    float   spd_target = BASE_DUTY;
-    float   steer = 0.0f;
-    uint8_t drive = 1;
-
-    switch (mission)
+    switch (mission) 
     {
-        case ST_RUN_TO_LOAD:
-            steer = PD_Steer(line_pos_error);
-            if (dist >= LOAD_SLOW_MM) spd_target = CRAWL_DUTY;
-//            cnt_mark = (dist >= LOAD_ARM_MM &&
-//                        sensor_norm[0] >= MARK_THRESH && sensor_norm[4] >= MARK_THRESH) ? cnt_mark + 1 : 0;
-							cnt_mark = (dist >= LOAD_ARM_MM) ? cnt_mark + 1 : 0;
-            if (cnt_mark >= 3) { d_mark = dist; mission = ST_BLIND_LOAD; }
-            break;
+				case ST_RUN_TO_LOAD: 
+						steer_rpm = PD_Steer_RPM(err_01mm);   // <-- Ð?I T? line_pos_error SANG err_01mm
+						if (dist >= LOAD_SLOW_MM) rpm_target = CRAWL_RPM; 
+						cnt_mark = (dist >= LOAD_ARM_MM) ? cnt_mark + 1 : 0; 
+						if (cnt_mark >= 3) { d_mark = dist; mission = ST_BLIND_LOAD; } 
+						break; 
 
-        case ST_BLIND_LOAD:
-            steer = PD_Steer(line_pos_error);
-            spd_target = CRAWL_DUTY;
-            if (dist - d_mark >= LOAD_STOP_MM) { mission = ST_WAIT_LOAD; drive = 0; }
-            break;
+				case ST_BLIND_LOAD: 
+						steer_rpm  = PD_Steer_RPM(err_01mm);  // <-- Ð?I T? line_pos_error SANG err_01mm
+						rpm_target = CRAWL_RPM; 
+						if (dist - d_mark >= LOAD_STOP_MM) { mission = ST_WAIT_LOAD; drive = 0; } 
+						break; 
 
-        case ST_WAIT_LOAD:
-            drive = 0;                              // Dung yen, can tu chot trong vong lap main
-            if (is_weight_locked && detected_package != PACKAGE_NONE)
-            {
-                d_leave = dist;  cnt_end = 0;  edge_prev = 0;
-								edge_latched = 0;  cnt_fork = 0;
-								PD_Reset(line_pos_error);
-                mission = ST_RUN_TO_END;
-            }
-            break;
+				case ST_WAIT_LOAD: 
+						drive = 0; 
+						if (is_weight_locked && detected_package != PACKAGE_NONE) 
+						{
+								d_leave = dist;  cnt_end = 0;  edge_prev = 0; 
+								edge_latched = 0;  cnt_fork = 0; 
+								PD_Reset(err_01mm);               // <-- Ð?I T? line_pos_error SANG err_01mm
+								PI_Vel_Reset();
+								mission = ST_RUN_TO_END; 
+						}
+						break;
+//						case ST_WAIT_LOAD:
+//						{
+//								drive = 0;
+//								static uint16_t wait_cnt = 0;
+
+//								if (++wait_cnt >= 2500)   // 2500 * 2ms = 5 giay, tu chay tiep khong can can
+//								{
+//										wait_cnt = 0;
+//										detected_package = PACKAGE_1KG;   // Doi thanh PACKAGE_2KG de test nhanh phai
+//										d_leave = dist;  cnt_end = 0;  edge_prev = 0;
+//										edge_latched = 0;  cnt_fork = 0;
+//										PD_Reset(err_01mm);
+//										PI_Vel_Reset();
+//										mission = ST_RUN_TO_END;
+//								}
+//								break;
+//						}
 
         case ST_RUN_TO_END:
-        {
-            int16_t err = line_pos_error;
-            float   s   = dist - d_leave;
+				{
+						int16_t err      = line_pos_error;
+						int16_t ctrl_err = err_01mm;
+						float   s        = dist - d_leave;
 
-            // 1. Quét nh?n di?n ngã ba (gi? nguyên di?u ki?n 3 m?t c?a b?n)
-            if (!edge_latched && s >= FORK_MIN_MM)
-            {
-                uint8_t n_black = 0;
-                for (uint8_t i = 0; i < 5; i++)
-                    if (sensor_norm[i] >= EDGE_THRESH) n_black++;
+						// 1. Quet nhan dien nga ba
+						if (!edge_latched && s >= FORK_MIN_MM)
+						{
+								uint8_t n_black = 0;
+								for (uint8_t i = 0; i < 5; i++)
+										if (sensor_norm[i] >= EDGE_THRESH) n_black++;
 
-                cnt_fork = (n_black >= FORK_N_BLACK) ? cnt_fork + 1 : 0;
-                
-                // KHI CH?T NGÃ BA: B?T BU?C LUU M?C d_latch T?I ÐÂY
-                if (cnt_fork >= FORK_CNT || s >= FORK_FORCE_MM) 
-                {
-                    edge_latched = 1;
-                    d_latch = dist; // <-- Thêm dòng này d? d_latch nh?n quãng du?ng th?c t?
-                }
-            }
+								cnt_fork = (n_black >= FORK_N_BLACK) ? cnt_fork + 1 : 0;
+								if (cnt_fork >= FORK_CNT || s >= FORK_FORCE_MM)
+								{
+										edge_latched = 1;
+										d_latch = dist;
+								}
+						}
 
-            // 2. Duy trì bám mép trong kho?ng 700mm tính t? d?nh ngã ba
-            uint8_t edge_now = edge_latched && ((dist - d_leave) < EDGE_OFF_MM);
+						// 2. Bat/tat bam mep (nho tang EDGE_OFF_MM len 2360.0f)
+						uint8_t edge_now = edge_latched && (s < EDGE_OFF_MM);
+						//uint8_t edge_now = edge_latched && ((dist - d_latch) < 240.0f);
 						edge_active = edge_now;
-            if (edge_now)
-            {
-                if (!edge_prev) EdgeFollow_Reset(line_pos_error);
-                
-                // GI? NGUYÊN sensor_norm KHÔNG Ð?NG TH? T?
-                err = EdgeFollow_GetError(sensor_norm,
-                        (detected_package == PACKAGE_1KG) ? EDGE_SIDE_LEFT : EDGE_SIDE_RIGHT);
-            }
+//						if (!edge_now && s > CURVE1_END_MM && !edge_latched)
+//								pd_kp_scale = 1.4f;   // Keo nhanh xe ve giua line truoc khi cham nga ba
+//						else
+//								pd_kp_scale = 1.0f;
+						if (edge_now)
+								pd_kp_scale = 1.2f;       // Be vao nhanh dut khoat hon (van kep tran ±7.0f)
+						else if (s > CURVE1_END_MM && !edge_latched)
+								pd_kp_scale = 1.3f;
+						else
+								pd_kp_scale = 1.0f;
 
-            if (edge_now != edge_prev) { edge_prev = edge_now; PD_Reset(err); }
-            line_pos_error = err;
-            steer = PD_Steer(err);
+						if (edge_now)
+						{
+								if (!edge_prev) EdgeFollow_Reset(line_pos_error);
 
-            if ((dist - d_leave) >= END_SLOW_MM) spd_target = CRAWL_DUTY;
-            cnt_end = ((dist - d_leave) >= END_ARM_MM && All_White()) ? cnt_end + 1 : 0;
-            if (cnt_end >= 5) { d_end = dist; mission = ST_BLIND_END; }
-            break;
-        }
+								err = EdgeFollow_GetError(sensor_norm,
+												(detected_package == PACKAGE_1KG) ? EDGE_SIDE_LEFT : EDGE_SIDE_RIGHT);
+								ctrl_err = err / 10;   // Doi sang thang cung don vi voi err_01mm
+						}
 
-        case ST_BLIND_END:
-            steer = 0.0f;                           // Het line, chay thang
-            spd_target = CRAWL_DUTY;
-            if (dist - d_end >= END_STOP_MM) { mission = ST_DONE; drive = 0; }
-            break;
+						if (edge_now != edge_prev) { edge_prev = edge_now; PD_Reset(ctrl_err); }
+						line_pos_error = err;
+						steer_rpm = PD_Steer_RPM(ctrl_err);
 
-        case ST_DONE:
-        default:
-            drive = 0;
-            break;
+						if (edge_now)
+						{
+								if (steer_rpm > 10.0f) steer_rpm = 10.0f;
+								if (steer_rpm < -10.0f) steer_rpm = -10.0f;
+						}
+
+						if (s >= END_SLOW_MM) rpm_target = CRAWL_RPM;
+						cnt_end = (s >= END_ARM_MM && All_White()) ? cnt_end + 1 : 0;
+						if (cnt_end >= 5) { d_end = dist; mission = ST_BLIND_END; }
+						break;
+				}
+
+        case ST_BLIND_END: 
+            steer_rpm  = 0.0f;
+            rpm_target = CRAWL_RPM; 
+            if (dist - d_end >= END_STOP_MM) { mission = ST_DONE; drive = 0; } 
+            break; 
+
+        case ST_DONE: 
+        default: 
+            drive = 0; 
+            break; 
     }
 
-    // 4. XUAT DONG CO (co ramp ga khi tang toc)
-    if (drive)
+    // --- DIEU KHIEN VUNG CUA (KHONG BAO GIO CHONG CHEO VOI BAM MEP) ---
+    float s_from_load = dist - d_leave;
+
+    if (mission == ST_RUN_TO_END && !edge_active &&
+        ((s_from_load >= CURVE1_START_MM && s_from_load <= CURVE1_END_MM) ||
+         (s_from_load >= CURVE2_START_MM && s_from_load <= CURVE2_END_MM)))
     {
-        if (spd_cmd < spd_target)
-        {
-            spd_cmd += RAMP_STEP;
-            if (spd_cmd > spd_target) spd_cmd = spd_target;
-        }
-        else spd_cmd = spd_target;                  // Giam toc tuc thoi
-        u_steer = steer;
-        Motor_DriveLine(spd_cmd, steer);
+        in_curve = 1;
     }
     else
     {
-        spd_cmd = 0.0f;
-        u_steer = 0.0f;
-        Motor_Brake();
+        in_curve = 0;
     }
 
-    // 5. RPM MOI 50 ms (dung xung cong don, khong xoa bo dem)
-    static uint8_t tick_50ms = 0;
-    static int32_t acc_prev_L = 0, acc_prev_R = 0;
-    if (++tick_50ms >= 25)
+    #define CURVE1_FF_RPM  6.9f // 6
+    //#define CURVE2_FF_RPM  0.0f   // Ð?i d?u (+/-) tùy theo chi?u cong th?c t? c?a cua 2
+//		#define CURVE1_FF_RPM 0.0f
+//    #define CURVE2_FF_RPM  0.0f   
+
+    //float ff_zone = (s_from_load >= CURVE2_START_MM) ? CURVE2_FF_RPM : CURVE1_FF_RPM;
+		float ff_zone = CURVE1_FF_RPM;
+
+		if (s_from_load >= CURVE2_START_MM)
+		{
+				// Tu bat FF theo mat cam bien (S1/S2 -> FF duong, S4/S5 -> FF am, chi S3 -> 0)
+				if (sensor_norm[0] > 400 || sensor_norm[1] > 400)
+						ff_zone =  7.8f; //4
+				else if (sensor_norm[3] > 400 || sensor_norm[4] > 400)
+						ff_zone = -7.8f;
+				else
+						ff_zone =  0.0f;
+		}
+    float ff_tgt  = (drive && in_curve) ? ff_zone : 0.0f;
+
+    static float curve_ff = 0.0f;
+    if (edge_active)
     {
-        tick_50ms = 0;
+        // Ðang bám mép thì khóa s?ch Feedforward v? 0 d? không giành lái v?i EdgeFollow!
+        curve_ff = 0.0f;
+    }
+//    else
+//    {
+//        float alpha_ff = (in_curve) ? 0.004f : 0.08f;
+//        curve_ff += alpha_ff * (ff_tgt - curve_ff);
+//        if (!in_curve && curve_ff < 0.05f && curve_ff > -0.05f) curve_ff = 0.0f;
+//    }
+		else
+		{
+				float alpha_ff;
+				if (!in_curve)
+						alpha_ff = 0.08f;
+				else if (s_from_load >= CURVE2_START_MM)
+						alpha_ff = 0.025f;
+				else
+						alpha_ff = 0.004f;
+
+				curve_ff += alpha_ff * (ff_tgt - curve_ff);
+				if (!in_curve && curve_ff < 0.05f && curve_ff > -0.05f) curve_ff = 0.0f;
+		}
+		if (drive && mission == ST_RUN_TO_END && s_from_load >= 200.0f && s_from_load < CURVE1_START_MM)
+		{
+				float ratio = (s_from_load - 200.0f) / (CURVE1_START_MM - 200.0f); // 0.0 -> 1.0
+				float v_ramp = BASE_RPM - ratio * (BASE_RPM - CURVE_RPM);                   // 48.0 -> 35.0 RPM
+				if (rpm_target > v_ramp) rpm_target = v_ramp;
+		}
+		// Tang toc muot tu 35.0f -> BASE_RPM (50.0f) trong 300 mm sau khi thoat Cua 2
+		if (drive && mission == ST_RUN_TO_END &&
+				s_from_load > CURVE2_END_MM && s_from_load < (CURVE2_END_MM + 300.0f))
+		{
+				float ratio  = (s_from_load - CURVE2_END_MM) / 300.0f;   // 0.0 -> 1.0
+				float v_ramp = CURVE_RPM + ratio * (BASE_RPM - CURVE_RPM);       // 35.0 -> 50.0 RPM
+				if (rpm_target > v_ramp) rpm_target = v_ramp;
+		}
+
+    if (drive && (in_curve || edge_active ||
+    (mission == ST_RUN_TO_END && s_from_load >= CURVE1_START_MM && s_from_load <= EDGE_OFF_MM)))
+		{
+				if (rpm_target > CURVE_RPM) rpm_target = CURVE_RPM; //27
+		}
+		if (drive && edge_active)
+		{
+				if (rpm_target > EDGE_RPM) rpm_target = EDGE_RPM; //25
+		}
+    if (drive)
+    {	
+        steer_rpm += curve_ff;
+        if (steer_rpm >  MAX_STEER_RPM) steer_rpm =  MAX_STEER_RPM;
+        if (steer_rpm < -MAX_STEER_RPM) steer_rpm = -MAX_STEER_RPM;
+    }
+    else	
+    {
+        curve_ff = 0.0f;
+    }
+    // 4. TINH RPM MOI 20 ms & CHAY 2 BO PI DONG TOC 2 BANH
+    // 4. TINH RPM MOI 10 ms (100 Hz) & CHAY 2 BO PI DONG TOC 2 BANH
+    static uint8_t tick_10ms = 0;
+    static int32_t acc_prev_L = 0, acc_prev_R = 0; 
+    static float   duty_L = 0.0f, duty_R = 0.0f; 
+    static uint8_t tx_div = 0;
+
+    if (++tick_10ms >= 5)   // 5 * 2 ms = 10 ms (100 Hz - nhanh g?p dôi b?n cu)
+    {
+        tick_10ms = 0;
         int32_t pL = enc_acc_L - acc_prev_L;  acc_prev_L = enc_acc_L;
         int32_t pR = enc_acc_R - acc_prev_R;  acc_prev_R = enc_acc_R;
-        rpm_L = ((float)pL / TOTAL_PULSES_PER_REV) * 1200.0f;
-        rpm_R = ((float)pR / TOTAL_PULSES_PER_REV) * 1200.0f;
-        tx_ready = 1;
+
+        // H? s? nhân 6000.0f vì chu k? l?y m?u gi?m m?t n?a (0.010s thay vì 0.020s)
+        float raw_rpm_L = ((float)pL / TOTAL_PULSES_PER_REV) * 6000.0f;
+        float raw_rpm_R = ((float)pR / TOTAL_PULSES_PER_REV) * 6000.0f;
+        rpm_L += 0.45f * (raw_rpm_L - rpm_L);
+        rpm_R += 0.45f * (raw_rpm_R - rpm_R);
+
+        if (drive)
+				{
+						float tgt_L = rpm_cmd - steer_rpm;
+						float tgt_R = rpm_cmd + steer_rpm;
+						if (tgt_L < 2.0f) tgt_L = 2.0f;
+						if (tgt_R < 2.0f) tgt_R = 2.0f;
+
+						Vel_Sync_Step(tgt_L, tgt_R, &duty_L, &duty_R, 0.010f);
+				}
+
+        if (++tx_div >= 4)   // 4 * 10 ms = 40 ms g?i MATLAB nhu cu
+        {
+            tx_div = 0;
+            tx_ready = 1;
+        }
     }
+    // 5. XUAT DONG CO MOI 2 ms (RAMP TOC DO MUOT)
+    // 5. XUAT DONG CO MOI 2 ms (RAMP TOC DO MUOT CA KHI TANG VA GIAM)
+    if (drive) 
+    {
+        if (rpm_cmd < rpm_target)
+        {
+            rpm_cmd += RPM_RAMP_STEP;
+            if (rpm_cmd > rpm_target) rpm_cmd = rpm_target;
+        }
+        else if (rpm_cmd > rpm_target)
+        {
+            rpm_cmd -= RPM_RAMP_STEP;
+            if (rpm_cmd < rpm_target) rpm_cmd = rpm_target;
+        }
+
+        u_steer = steer_rpm;
+        Motor_SetDuty(duty_L, duty_R); 
+    }
+    else 
+    {
+        rpm_cmd = 0.0f;
+        duty_L  = 0.0f;
+        duty_R  = 0.0f;
+        u_steer = 0.0f;
+        PI_Vel_Reset();
+        Motor_Brake(); 
+    }
+
 }
 	void Process_Weight_Logic(float raw_weight)
 {
     switch (weight_state)
     {
         case WEIGHT_STATE_IDLE:
-            // Chua có hàng, gi? các c? ? m?c 0
+            // Chua c? h?ng, gi? c?c c? ? m?c 0
             is_weight_locked  = 0;
             detected_package  = PACKAGE_NONE;
             locked_weight_g   = 0.0f;
 
-            // Phát hi?n có t?i d?t lên bàn cân (> 500g)
+            // Ph?t hi?n c? t?i d?t l?n b?n c?n (> 500g)
             if (raw_weight > 500.0f)
             {
                 settle_start_tick = HAL_GetTick();
@@ -367,17 +622,17 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             break;
 
         case WEIGHT_STATE_SETTLING:
-            // N?u ngu?i dùng nh?c v?t ra ngay lúc dang d?t
+            // N?u ngu?i d?ng nh?c v?t ra ngay l?c dang d?t
             if (raw_weight < 300.0f)
             {
                 weight_state = WEIGHT_STATE_IDLE;
                 break;
             }
 
-            // Ch? d? 1200ms (1.2 giây) d? tay buông hoàn toàn và lò xo Loadcell h?t rung
+            // Ch? d? 1200ms (1.2 gi?y) d? tay bu?ng ho?n to?n v? l? xo Loadcell h?t rung
             if (HAL_GetTick() - settle_start_tick >= 1200)
             {
-                // Lúc này s? cân dã ? tr?ng thái tinh tuy?t d?i, ti?n hành phân lo?i
+                // L?c n?y s? c?n d? ? tr?ng th?i tinh tuy?t d?i, ti?n h?nh ph?n lo?i
                 if (raw_weight >= 800.0f && raw_weight <= 1350.0f)
                 {
                     locked_weight_g   = 1000.0f;
@@ -394,16 +649,16 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 }
                 else
                 {
-                    // Tr?ng lu?ng n?m ngoài 2 d?i cho phép (ví d? 1.4kg ho?c nhi?u)
-                    // Gia h?n thêm 300ms d? cân l?i
+                    // Tr?ng lu?ng n?m ngo?i 2 d?i cho ph?p (v? d? 1.4kg ho?c nhi?u)
+                    // Gia h?n th?m 300ms d? c?n l?i
                     settle_start_tick = HAL_GetTick() - 900;
                 }
             }
             break;
 
         case WEIGHT_STATE_LOCKED:
-            // ÐANG KHÓA: Khi nh?c hàng ra kh?i cân (< 200g)
-            // T? d?ng m? khóa cho lu?t ch?y k? ti?p
+            // ?ANG KH?A: Khi nh?c h?ng ra kh?i c?n (< 200g)
+            // T? d?ng m? kh?a cho lu?t ch?y k? ti?p
             if (raw_weight < 200.0f)
             {
                 weight_state      = WEIGHT_STATE_IDLE;
@@ -451,21 +706,21 @@ int main(void)
   MX_TIM1_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
-		// 1. Kh?i d?ng driver TB6612 trên TIM4
+		// 1. Kh?i d?ng driver TB6612 tr?n TIM4
 		Motor_Init(&htim4);
 
-		// 2. Kích ho?t ch? d? d?m Encoder ph?n c?ng trên TIM2 và TIM3
+		// 2. K?ch ho?t ch? d? d?m Encoder ph?n c?ng tr?n TIM2 v? TIM3
 		HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
 		HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
 
-		// 3. Kh?i t?o c?m bi?n RPR-220 (Calib 7000ms = 7 giây)
-		RPR220_Init(15000);
+		// 3. Kh?i t?o c?m bi?n RPR-220 (Calib 7000ms = 7 gi?y)
+		RPR220_Init(30000);
 		EdgeFollow_Init(EDGE_SP_LEFT_DEFAULT, EDGE_SP_RIGHT_DEFAULT); // Diem dat bam mep (nen do thuc te)
 		HAL_ADCEx_Calibration_Start(&hadc1);
 		HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_sensor, NUM_SENSORS);
 		HX711_Init(420.0f); // H? s? scale t?m th?i 420.0f
-		HX711_Tare(15);     // L?y 15 m?u trung bình d? khóa m?c 0g
-		// 4. Xóa c? ng?t và b?t ng?t d?nh th?i 2ms trên TIM1
+		HX711_Tare(15);     // L?y 15 m?u trung b?nh d? kh?a m?c 0g
+		// 4. X?a c? ng?t v? b?t ng?t d?nh th?i 2ms tr?n TIM1
 		__HAL_TIM_CLEAR_IT(&htim1, TIM_IT_UPDATE);
 		HAL_TIM_Base_Start_IT(&htim1);
   /* USER CODE END 2 */
@@ -478,10 +733,25 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 			// -------------------------------------------------------------
-    // 1. Ð?C KH?I LU?NG NON-BLOCKING
+			// --- NHAN LENH RESET TU MATLAB ('R') ---
+			if (__HAL_UART_GET_FLAG(&huart1, UART_FLAG_ORE))
+			{
+					__HAL_UART_CLEAR_OREFLAG(&huart1);   // Xoa co tran neu co nhieu tren chan RX
+			}
+			if (__HAL_UART_GET_FLAG(&huart1, UART_FLAG_RXNE))
+			{
+					uint8_t cmd = (uint8_t)(huart1.Instance->DR & 0xFF);
+					if (cmd == 'R')
+					{
+							Motor_Brake();        // Phanh dung xe ngay lap tuc
+							HAL_Delay(20);        // Cho dong co dung han
+							NVIC_SystemReset();   // Khoi dong lai STM32 tu dau (vao lai Calib)
+					}
+			}
+    // 1. ??C KH?I LU?NG NON-BLOCKING
     // Module HX711 m?c d?nh xu?t d? li?u ? t?c d? 10 Hz (~100ms/m?u).
-    // Khi chip chuy?n d?i xong, chân DT (PB10) t? kéo v? 0 -> HX711_IsReady() = 1.
-    // Lúc này hàm d?c 1 m?u ch? m?t kho?ng ~40us r?i nh? CPU ngay.
+    // Khi chip chuy?n d?i xong, ch?n DT (PB10) t? k?o v? 0 -> HX711_IsReady() = 1.
+    // L?c n?y h?m d?c 1 m?u ch? m?t kho?ng ~40us r?i nh? CPU ngay.
     // -------------------------------------------------------------
     if (HAL_GetTick() - last_hx711_tick >= 100)
     {
@@ -491,17 +761,17 @@ int main(void)
         {
             float raw_val = HX711_GetGram(1);
 
-            // Luôn n?p raw_val vào hàm x? lý tr?ng thái
+            // Lu?n n?p raw_val v?o h?m x? l? tr?ng th?i
             Process_Weight_Logic(raw_val);
 
-            // C?p nh?t giá tr? hi?n th? ra màn hình
+            // C?p nh?t gi? tr? hi?n th? ra m?n h?nh
             if (is_weight_locked)
             {
-                current_weight_g = locked_weight_g; // Ðã ch?t: hi?n c? d?nh 1000g ho?c 2000g
+                current_weight_g = locked_weight_g; // ?? ch?t: hi?n c? d?nh 1000g ho?c 2000g
             }
             else
             {
-                current_weight_g = raw_val;          // Chua ch?t: hi?n giá tr? th?c
+                current_weight_g = raw_val;          // Chua ch?t: hi?n gi? tr? th?c
             }
         }
     }
@@ -509,7 +779,7 @@ int main(void)
 			{
 					tx_ready = 0;
 
-					// 1. Tách ph?n nguyên và 1 ch? s? th?p phân c?a RPM
+					// 1. T?ch ph?n nguy?n v? 1 ch? s? th?p ph?n c?a RPM
 					int l_int  = (int)rpm_L;
 					int l_frac = (int)((rpm_L - l_int) * 10.0f + 0.5f);
 					if (l_frac >= 10) { l_int++; l_frac = 0; }
@@ -518,27 +788,29 @@ int main(void)
 					int r_frac = (int)((rpm_R - r_int) * 10.0f + 0.5f);
 					if (r_frac >= 10) { r_int++; r_frac = 0; }
 
-					// 2. Tách ph?n nguyên và th?p phân c?a góc bù lái u_steer
+					// 2. T?ch ph?n nguy?n v? th?p ph?n c?a g?c b? l?i u_steer
 					int st_int  = (int)u_steer;
 					int st_frac = (int)((u_steer - (float)st_int) * 10.0f);
 					if (st_frac < 0) st_frac = -st_frac;
 
 					int w_val = (int)current_weight_g;
+					int16_t err_01mm = RPR220_Error_To_01mm(line_pos_error);
 
-					// Ð?nh d?ng gói tin (12 tham s?):
-					// S1,S2,S3,S4,S5,Err,Pack,B_Stat,Steer,Weight,RPM_L,RPM_R\n
-					int len = sprintf(tx_buffer, "%u,%u,%u,%u,%u,%d,%d,%d,%d.%d,%d,%d.%d,%d.%d,%d\n",
-                  sensor_norm[0], sensor_norm[1], sensor_norm[2],
-                  sensor_norm[3], sensor_norm[4],       // C?t 1..5: 5 m?t (0-1000)
-                  line_pos_error,                       // C?t 6: Sai s? Err
-                  detected_package,                     // C?t 7: 0=None, 1=1kg, 2=2kg
-                  (int)mission + 10 * (int)edge_active, // C?t 8: 3 = bám tâm, 13 = bám mép
-                  st_int, st_frac,                      // C?t 9: Bù lái u_steer
-                  w_val,                                // C?t 10: Kh?i lu?ng (g)
-                  l_int, l_frac,                        // C?t 11: RPM Trái
-                  r_int, r_frac,                        // C?t 12: RPM Ph?i
-                  (int)dist_dbg);                       // C?t 13: Quãng du?ng hi?n t?i (mm)
-
+					// S1,S2,S3,S4,S5,Err,Pack,B_Stat,Steer,Weight,RPM_L,RPM_R,Dist,Err_01mm\n
+					// S1,S2,S3,S4,S5,Err,Pack,B_Stat,Steer,Weight,RPM_L,RPM_R,Dist,Err_01mm\n
+					// S1,S2,S3,S4,S5,Err,Pack,B_Stat,Steer,Weight,RPM_L,RPM_R,Dist,Err_01mm\n
+					int len = sprintf(tx_buffer, "%u,%u,%u,%u,%u,%d,%d,%d,%d.%d,%d,%d.%d,%d.%d,%d,%d\n",
+														sensor_norm[0], sensor_norm[1], sensor_norm[2],
+														sensor_norm[3], sensor_norm[4],       // Cot 1..5: 5 mat (0-1000)
+														line_pos_error,                       // Cot 6: Sai so tho Err
+														detected_package,                     // Cot 7: 0=None, 1=1kg, 2=2kg
+														(int)mission + 10 * (int)edge_active + 100 * (int)in_curve, // Cot 8: +100 khi vao cua // Cot 8: 3 = bam tam, 13 = bam mep
+														st_int, st_frac,                      // Cot 9: Bu lai u_steer
+														w_val,                                // Cot 10: Khoi luong (g)
+														l_int, l_frac,                        // Cot 11: Banh Trai (RPM)
+														r_int, r_frac,                        // Cot 12: Banh Phai (RPM)
+														(int)dist_dbg,                        // Cot 13: Quang duong (mm)
+														err_01mm);                            // Cot 14: Sai so vi tri (0.1 mm)                          // Cot 14: Sai so vi tri (0.1 mm)
 					HAL_UART_Transmit(&huart1, (uint8_t*)tx_buffer, len, 25);
 			}
 		}
