@@ -273,6 +273,7 @@ static void Motion_RampAndDrive_2ms(uint8_t drive, float rpm_target, float steer
         Motion_PI_Reset();
         Motor_Brake();
     }
+		
 }
 
 /* ============================================================================
@@ -392,9 +393,9 @@ static void Weight_Step_100ms(void)
 #define CRAWL_RPM               40.4f    // T?c d? b  d?ng tr?m c n / v? d ch
 
 // --- Ngu?ng c?m bi?n & M?c qu ng du?ng (mm) ---
-#define WHITE_THRESH            100      // C? 5 m?t < ngu?ng = h?t line
+#define WHITE_THRESH            200      // C? 5 m?t < ngu?ng = h?t line
 #define LOAD_SLOW_MM            1750.0f  // B?t d?u gi?m t?c tru?c tr?m c n //1900
-#define LOAD_ARM_MM             1980.0f  // M?c k ch ho?t d?ng tr?m c n
+#define LOAD_ARM_MM             1880.0f  // M?c k ch ho?t d?ng tr?m c n //1980
 #define LOAD_STOP_MM            50.0f    //  i th m sau khi qua m?c tr?m c n
 
 #define FORK_MIN_MM             2040.0f  // Ch? qu t ng  ba sau m?c n y (t nh t? tr?m c n)
@@ -403,30 +404,40 @@ static void Weight_Step_100ms(void)
 #define FORK_FORCE_MM           99999.0f // M?c  p b?t b m m p d? ph ng
 #define EDGE_OFF_MM             2265.0f  // T?t b m m p, quay l?i b m t m
 
-#define CURVE1_START_MM        	360.0f   // B?t d?u Cua 1 (t nh t? tr?m c n)
+#define CURVE1_START_MM        	380.0f   // B?t d?u Cua 1 (t nh t? tr?m c n)
 #define CURVE1_END_MM           1940.0f  // K?t th c Cua 1 tru?c ng  ba
 #define CURVE2_START_MM         2275.0f  // B?t d?u Cua 2
 #define CURVE2_END_MM           3300.0f  // K?t th c Cua 2, ra du?ng th?ng v? d ch
 //#define CURVE1_FF_RPM           6.9f     // Feedforward l i cho Cua 1
 //#define CURVE2_FF_RPM           7.8f     // Feedforward l i cho Cua 2
 // --- Feedforward Cua 1 & Cua 2 tách riêng theo tải ---
-#define CURVE1_FF_1KG_RPM       8.8   // Giữ nguyên mức 1kg đang chạy ổn 							//6.9
+#define CURVE1_FF_1KG_RPM      	11.5f   // Giữ nguyên mức 1kg đang chạy ổn 							//6.9
 #define CURVE1_FF_2KG_RPM       11.5f    // Tăng nhẹ cho tải 2kg (thử 7.8 -> 8.5)				//8.0
 
-#define CURVE2_FF_1KG_RPM       8.5f    // Giữ nguyên mức 1kg đang chạy ổn							//7.8
+#define CURVE2_FF_1KG_RPM       12.0f    // Giữ nguyên mức 1kg đang chạy ổn							//7.8
 #define CURVE2_FF_2KG_RPM       9.5f    // Tăng nhẹ cho tải 2kg (thử 8.5 -> 9.5)				//8.4
 
 #define END_SLOW_MM             4200.0f  // B?t d?u gi?m t?c v? d ch
-#define END_ARM_MM              4500.0f  // B?t d?u cho ph p ph t hi?n h?t line
-#define END_STOP_MM             45.0f    //  i th m sau khi h?t line d? d?ng g?n
+#define END_ARM_MM              4300.0f  // B?t d?u cho ph p ph t hi?n h?t line
+#define END_STOP_MM             145.0f    //  i th m sau khi h?t line d? d?ng g?n
+#define END_PAUSE_TICKS     75      // 75 x 2ms = 150ms phanh đứng trước khi lùi
+#define END_BACK_DUTY       -18.0f  // %PWM lùi chậm (đủ thắng ma sát tải 2kg, chỉnh 22-30 tùy thực tế)
+#define END_BACK_MAX_MM     150.0f  // Quãng đường lùi tối đa an toàn nếu lỡ không gặp đen (mm)
+#define END_BACK_OFFSET_MM  12.0f   // Đoạn encoder nhỏ lùi thêm sau khi chạm mép đen (mm)
 
+#define CALIB_WIGGLE_DUTY       30.0f   // %PWM lắc qua lại (chỉnh 20-26 tùy độ trơn mặt sân)
+#define CALIB_WIGGLE_TICKS      500     // 200 x 2ms = 400ms đổi chiều 1 lần
 typedef enum {
     ST_RUN_TO_LOAD = 0,   // 0: Ch?y d?n tr?m c n
     ST_BLIND_LOAD,        // 1:  i th m d? t m b n c n n?m d ng v?ch
     ST_WAIT_LOAD,         // 2: D?ng ch? d?t t?i & kh a kh?i lu?ng
     ST_RUN_TO_END,        // 3: B m line +  m cua + r? nh nh v? d ch
-    ST_BLIND_END,         // 4: Kh a th?ng l i, di th m d?n d?u m t
-    ST_DONE               // 5: D?ng h?n
+    //ST_BLIND_END, 
+		ST_END_PAUSE,         // 4: Phanh nghỉ 150ms khi vừa thấy toàn trắng
+    ST_END_REV_FIND,      // 5: Lùi chậm tìm lại mép vạch đen
+    ST_END_REV_OFFSET,    // 6: Lùi thêm 1 đoạn encoder nhỏ rồi dừng hẳn	// 4: Kh a th?ng l i, di th m d?n d?u m t
+    ST_DONE,               // 5: D?ng h?n
+		ST_WAIT_START = 8                   // Chờ bấm START ('G') từ MATLAB
 } MissionState_t;
 
 // Bi?n tr?ng th i chia s? ra ngo i (Telemetry & Calib)
@@ -448,7 +459,18 @@ static uint8_t Mission_IsAllWhite(void)
         if (sensor_norm[i] >= WHITE_THRESH) return 0;
     return 1;
 }
+//#define MARK_BLACK_THRESH   300     // Ngưỡng nhận vạch đen (đồng bộ với cảm biến của bạn)
+#define MARK_MIN_SENSORS    4       // Ít nhất 4/5 mắt cùng thấy đen = vạch dừng ngang
 
+static uint8_t Mission_IsBlackMark(void)
+{
+    uint8_t cnt = 0;
+    for (uint8_t i = 0; i < NUM_SENSORS; i++)
+    {
+        if (sensor_norm[i] >= EDGE_THRESH) cnt++;
+    }
+    return (cnt >= MARK_MIN_SENSORS);
+}
 static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
                                        float *rpm_target, float *steer_rpm)
 {
@@ -479,9 +501,9 @@ static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
 		else
 				{
 						// Cua 1: thấy mắt lệch > 300 mới bơm lực theo đúng chiều lệch
-						if (sensor_norm[0] > 300 || sensor_norm[1] > 300)      ff_zone =  ff_c1;
-						else if (sensor_norm[3] > 300 || sensor_norm[4] > 300) ff_zone = -ff_c1;
-						else                                                   ff_zone =  0.0f;
+						if (sensor_norm[0] > 400 || sensor_norm[1] > 400)      ff_zone =  ff_c1;
+						else if (sensor_norm[3] > 400 || sensor_norm[4] > 400) ff_zone = 	0;
+						else                                                   ff_zone =  0.75f * ff_c1; // Giữ sẵn 50% lực ôm cua khi đang ở tâm;
 				}
 		
     float ff_tgt = (drive && in_curve) ? ff_zone : 0.0f;
@@ -497,9 +519,9 @@ static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
 				if (!in_curve)
 						alpha_ff = 0.08f;
 				else if (s_from_load >= CURVE2_START_MM)
-						alpha_ff = 0.025f;                               // Cua 2 giữ nguyên 0.025
+						alpha_ff = 0.032f;                               // Cua 2 giữ nguyên 0.025
 				else
-						alpha_ff = (ff_zone != 0.0f) ? 0.03f : 0.008f;  // Cua 1: bơm nhanh, nhả chậm
+						alpha_ff = (ff_zone != 0.0f) ? 0.024f : 0.008f;  // Cua 1: bơm nhanh, nhả chậm
         curve_ff += alpha_ff * (ff_tgt - curve_ff);
         if (!in_curve && curve_ff < 0.05f && curve_ff > -0.05f) curve_ff = 0.0f;
     }
@@ -652,18 +674,56 @@ static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
 //        if (*steer_rpm < -MAX_STEER_RPM) *steer_rpm = -MAX_STEER_RPM;
 //    }
 //}
-
+volatile uint8_t emergency_stop = 0;
+volatile uint8_t start_cmd_received = 0;
 static void Mission_Step_2ms(void)
 {
     // 1. Giai do?n Calib c?m bi?n
-    if (!calib_completed)
-    {
-        calib_completed = RPR220_Calibrate_Process(adc_sensor);
-        Motor_Brake();
-        Encoder_Update_2ms();
-        if (calib_completed) Encoder_Reset();
-        return;
-    }
+		if (emergency_stop)
+		{
+				Motion_RampAndDrive_2ms(0, 0.0f, 0.0f);
+				
+				// Vẫn giữ nhịp 40ms để gửi telemetry về MATLAB biết xe đã dừng
+				static uint8_t stop_tx_div = 0;
+				if (++stop_tx_div >= 20) // 20 x 2ms = 40ms
+				{
+						stop_tx_div = 0;
+						tx_ready = 1;
+				}
+				return;
+		}
+//    if (!calib_completed)
+//    {
+//        calib_completed = RPR220_Calibrate_Process(adc_sensor);
+//        Motor_Brake();
+//        Encoder_Update_2ms();
+//        if (calib_completed) Encoder_Reset();
+//        return;
+//    }
+		if (!calib_completed)
+		{
+				static uint16_t wiggle_cnt = CALIB_WIGGLE_TICKS / 2;
+				static int8_t   wiggle_dir = 1;
+
+				calib_completed = RPR220_Calibrate_Process(adc_sensor);
+
+				if (++wiggle_cnt >= CALIB_WIGGLE_TICKS)
+				{
+						wiggle_cnt = 0;
+						wiggle_dir = -wiggle_dir;
+				}
+				Motor_SetDuty(wiggle_dir * CALIB_WIGGLE_DUTY, -wiggle_dir * CALIB_WIGGLE_DUTY);
+
+				Encoder_Update_2ms();
+				if (calib_completed)
+				{
+						wiggle_cnt = 0;
+						Motor_Brake();
+						Encoder_Reset();
+						mission = ST_WAIT_START;    // Calib xong -> đứng chờ bấm START
+				}
+				return;
+		}
 
     // 2. C?p nh?t qu ng du?ng & sai s? c?m bi?n
     Encoder_Update_2ms();
@@ -678,20 +738,40 @@ static void Mission_Step_2ms(void)
     float   rpm_target = BASE_RPM;
     float   steer_rpm  = 0.0f;
     uint8_t drive      = 1;
-
+		
     switch (mission)
-    {
+    {	
+				case ST_WAIT_START:
+				drive = 0;
+				if (start_cmd_received)
+				{
+						start_cmd_received = 0;
+						Encoder_Reset();            // Xóa sạch quãng đường nếu bạn vừa chỉnh tay lại xe
+						Motion_PD_Reset(err_01mm);
+						Motion_PI_Reset();
+						mission = ST_RUN_TO_LOAD;
+				}
+				break;
         case ST_RUN_TO_LOAD:
             steer_rpm = Motion_PD_Steer_2ms(err_01mm, 0, 1.0f);
             if (dist >= LOAD_SLOW_MM) rpm_target = CRAWL_RPM;
             cnt_mark = (dist >= LOAD_ARM_MM) ? cnt_mark + 1 : 0;
-            if (cnt_mark >= 3) { d_mark = dist; mission = ST_BLIND_LOAD; }
+            if (cnt_mark >= 3)
+						{
+							d_mark = dist; 
+							mission = ST_BLIND_LOAD; 
+						}
             break;
 
         case ST_BLIND_LOAD:
             steer_rpm  = Motion_PD_Steer_2ms(err_01mm, 0, 1.0f);
             rpm_target = CRAWL_RPM;
-            if (dist - d_mark >= LOAD_STOP_MM) { mission = ST_WAIT_LOAD; drive = 0; }
+						cnt_mark = Mission_IsBlackMark() ? cnt_mark + 1 : 0;
+            if (cnt_mark >= 3 && (dist - d_mark >= LOAD_STOP_MM))
+						{ 
+							mission = ST_WAIT_LOAD; 
+							drive = 0; 
+						}
             break;
 
         case ST_WAIT_LOAD:
@@ -734,6 +814,8 @@ static void Mission_Step_2ms(void)
             float kp_scale = 1.0f;
 						if (edge_now)
 								kp_scale = (detected_package == PACKAGE_2KG) ? 1.45f : 1.2f;
+//						else if (s >= CURVE2_START_MM && s <= 2450.0f)
+//								kp_scale = 1.25f;
 						else if (s > CURVE1_END_MM && s < FORK_MIN_MM && !edge_latched)
 								kp_scale = 1.3f;
 						else if (s > CURVE2_END_MM)
@@ -763,15 +845,67 @@ static void Mission_Step_2ms(void)
 
             if (s >= END_SLOW_MM) rpm_target = CRAWL_RPM;
             cnt_end = (s >= END_ARM_MM && Mission_IsAllWhite()) ? cnt_end + 1 : 0;
-            if (cnt_end >= 5) { d_end = dist; mission = ST_BLIND_END; }
+						//cnt_end = (s >= END_ARM_MM && Mission_IsBlackMark()) ? cnt_end + 1 : 0;
+            if (cnt_end >= 5) 
+						{ 
+							cnt_end = 0;
+							d_end = dist; 
+							mission =ST_END_PAUSE;
+							drive   = 0;
+						}
             break;
         }
+				case ST_END_PAUSE:
+				{
+						static uint16_t pause_cnt = 0;
+						drive = 0; // Phanh cứng
+						if (++pause_cnt >= END_PAUSE_TICKS)
+						{
+								pause_cnt = 0;
+								d_end     = dist;      // Chốt mốc bắt đầu lùi
+								mission   = ST_END_REV_OFFSET;
+						}
+						break;
+				}
 
-        case ST_BLIND_END:
-            steer_rpm  = 0.0f;
-            rpm_target = CRAWL_RPM;
-            if (dist - d_end >= END_STOP_MM) { mission = ST_DONE; drive = 0; }
-            break;
+//				case ST_END_REV_FIND:
+//				{
+//						drive = 0;
+//						Motor_SetDuty(END_BACK_DUTY, END_BACK_DUTY);
+
+//						// Chạm lại vạch đen (không còn toàn trắng nữa) -> chốt mốc lùi thêm
+//						if (Mission_IsAllWhite())
+//						{
+//								d_end   = dist;
+//								mission = ST_END_REV_OFFSET;
+//						}
+//						// Dự phòng: lùi quá giới hạn an toàn vẫn chưa thấy đen -> dừng luôn
+//						else if (dist - d_end >= END_BACK_MAX_MM)
+//						{
+//								Motor_Brake();
+//								mission = ST_DONE;
+//						}
+//						break;
+//				}
+
+				case ST_END_REV_OFFSET:
+				{
+						drive = 0;
+						Motor_SetDuty(END_BACK_DUTY, END_BACK_DUTY);
+
+						// Lùi đủ đoạn encoder nhỏ -> phanh cứng và kết thúc
+						if (dist - d_end >= END_BACK_OFFSET_MM)
+						{
+								Motor_Brake();
+								mission = ST_DONE;
+						}
+						break;
+				}
+//        case ST_BLIND_END:
+//            steer_rpm  = 0.0f;
+//            rpm_target = CRAWL_RPM;
+//            if (dist - d_end >= END_STOP_MM) { mission = ST_DONE; drive = 0; }
+//            break;
 
         case ST_DONE:
         default:
@@ -798,7 +932,11 @@ static void Mission_Step_2ms(void)
     }
 
     // 6. Ramp t?c d? & xu?t PWM d?ng co m?i 2ms
-    Motion_RampAndDrive_2ms(drive, rpm_target, steer_rpm);
+    // 6. Ramp tốc độ & xuất PWM động cơ mỗi 2ms
+		if (mission != ST_END_REV_FIND && mission != ST_END_REV_OFFSET)
+		{
+				Motion_RampAndDrive_2ms(drive, rpm_target, steer_rpm);
+		}
 }
 
 /* ============================================================================
@@ -806,6 +944,9 @@ static void Mission_Step_2ms(void)
  * ============================================================================ */
 #define TELEMETRY_BUF_SIZE      128
 #define CMD_RESET_CHAR          'R'
+#define CMD_STOP_CHAR           'S'
+#define CMD_START_CHAR 					'G'
+
 
 //volatile uint8_t tx_ready = 0;                 // C? do Kh?i 3 b?t m?i 40 ms
 //static char      tx_buffer[TELEMETRY_BUF_SIZE];
@@ -825,7 +966,22 @@ static void Telemetry_CheckCmd(void)
             Motor_Brake();                     // Phanh d?ng xe ngay l?p t?c
             HAL_Delay(20);                     // Ch? d?ng co d?ng h?n
             NVIC_SystemReset();                // Kh?i d?ng l?i STM32 t? d?u (v o l?i Calib)
+					
         }
+				else if (cmd == CMD_STOP_CHAR)
+        {
+            emergency_stop = 1;
+            mission = ST_DONE;
+            Motion_PI_Reset();
+            Motor_Brake();
+        }
+				else if (cmd == CMD_START_CHAR)
+				{
+						if (mission == ST_WAIT_START)
+						{
+								start_cmd_received = 1;
+						}
+				}
     }
 }
 
@@ -933,7 +1089,7 @@ int main(void)
 		HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
 
 		// 3. Kh?i t?o c?m bi?n RPR-220 (Calib 7000ms = 7 gi?y)
-		RPR220_Init(30000);
+		RPR220_Init(10000);
 		EdgeFollow_Init(EDGE_SP_LEFT_DEFAULT, EDGE_SP_RIGHT_DEFAULT); // Diem dat bam mep (nen do thuc te)
 		HAL_ADCEx_Calibration_Start(&hadc1);
 		HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_sensor, NUM_SENSORS);

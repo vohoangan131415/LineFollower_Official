@@ -27,7 +27,24 @@ Project File Date:  11/22/2026
 <h2>Output:</h2>
 *** Using Compiler 'V5.06 update 6 (build 750)', folder: 'C:\Keil_v5\ARM\ARMCC\Bin'
 Build target 'XeDoline_Official'
-"XeDoline_Official\XeDoline_Official.axf" - 0 Error(s), 0 Warning(s).
+compiling main.c...
+../Core/Inc/motor.h(78): warning:  #1-D: last line of file ends without a newline
+  #endif /* INC_MOTOR_H_ */
+../Core/Inc/rpr220.h(40): warning:  #1-D: last line of file ends without a newline
+  #endif /* INC_RPR220_H_ */
+../Core/Inc/hx711.h(36): warning:  #1-D: last line of file ends without a newline
+  #endif /* __HX711_H */
+../Core/Inc/edge_follow.h(66): warning:  #1-D: last line of file ends without a newline
+  #endif /* INC_EDGE_FOLLOW_H_ */
+../Core/Src/main.c(1596): warning:  #1-D: last line of file ends without a newline
+  #endif /* USE_FULL_ASSERT */
+../Core/Src/main.c(454): warning:  #550-D: variable "d_latch"  was set but never used
+  static float   d_latch = 0.0f;
+../Core/Src/main.c: 6 warnings, 0 errors
+linking...
+Program Size: Code=18150 RO-data=374 RW-data=188 ZI-data=2276  
+FromELF: creating hex file...
+"XeDoline_Official\XeDoline_Official.axf" - 0 Error(s), 6 Warning(s).
 
 <h2>Software Packages used:</h2>
 
@@ -51,7 +68,7 @@ Package Vendor: Keil
 
    * Component: ARM::CMSIS:CORE:5.4.0
       Include file:  CMSIS\Core\Include\tz_context.h
-Build Time Elapsed:  00:00:00
+Build Time Elapsed:  00:00:01
 </pre>
 </body>
 </html>
