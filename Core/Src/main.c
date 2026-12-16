@@ -1,4 +1,3 @@
-
 /* USER CODE BEGIN Header */
 	/**
 		******************************************************************************
@@ -135,8 +134,8 @@ static float Encoder_GetDist_mm(void)
  * Block 2:  IEU KHIEN CHUYEN  ONG (PD BAM LINE + PI  ONG BO TOC DO + RAMP - TANG TOC)
  * ============================================================================ */
 // --- Th ng so PD v ng ngo i (t nh do lech RPM l i) ---
-#define KP_LINE_RPM 											0.05f
-#define KD_LINE_RPM 											0.005f //0.005
+#define KP_LINE_RPM 											0.055f
+#define KD_LINE_RPM 											0.006f //0.005
 #define KD_EDGE_RPM 											0.002f		 // giam Khau D khi bam mep
 #define MAX_STEER_RPM 										36.0f
 #define	RPM_RAMP_STEP 										0.09f    //buoc tang moi 2ms 
@@ -154,7 +153,7 @@ static float Encoder_GetDist_mm(void)
 #define KI_VEL_R													8.1f
 #define DEADBAND_R												15.0f
 // Dong bo cheo 2 banh
-#define K_SYNC														0.50f
+#define K_SYNC														0.5f
 // Bien dung de gui steer 
 volatile float u_steer = 0.0f;
 // Parameter Block 2: 
@@ -179,7 +178,7 @@ static void Motion_PI_Reset(void) // reset khau I tich luy tung banh
 }
 static float Motion_PD_Steer_2ms(int16_t e, uint8_t is_edge, float kp_scale)
 {
-	if(++pd_tick >= 5) // Tinh v  loc khau D moi 10ms
+	if(++pd_tick >= 5) // Tinh v  loc khau D moi 10ms //5
 	{
 		pd_tick = 0;
 		float d_raw = (float)(e - pd_prev) / 0.01f;
@@ -371,17 +370,52 @@ static void Weight_ProcessLogic(float raw_weight)
     }
 }
 
-static void Weight_Step_100ms(void)
+//static void Weight_Step_100ms(void)
+//{
+//    if (HAL_GetTick() - last_hx711_tick < WEIGHT_POLL_MS) return;
+//    last_hx711_tick = HAL_GetTick();
+
+//    if (HX711_IsReady())
+//    {
+//        float raw_val = HX711_GetGram(1);
+//        Weight_ProcessLogic(raw_val);
+//        current_weight_g = is_weight_locked ? locked_weight_g : raw_val;
+//    }
+//}
+#define TARE_SAMPLES  5   // 5 mẫu x 100ms = 0.5 giây
+
+static float   weight_zero_g = 0.0f;
+static float   tare_sum      = 0.0f;
+static uint8_t tare_cnt      = 0;
+static uint8_t tare_done     = 0;
+
+static void Weight_Step_100ms(uint8_t enable)
 {
+    if (!enable) return;
+
     if (HAL_GetTick() - last_hx711_tick < WEIGHT_POLL_MS) return;
     last_hx711_tick = HAL_GetTick();
 
-    if (HX711_IsReady())
+    if (!HX711_IsReady()) return; // Lỏng dây / chưa có dữ liệu -> thoát ngay, không treo
+
+    float raw_no_tare = HX711_GetGram(1);
+
+    // Tự trừ bì 5 mẫu đầu khi vừa dừng tại trạm cân
+    if (!tare_done)
     {
-        float raw_val = HX711_GetGram(1);
-        Weight_ProcessLogic(raw_val);
-        current_weight_g = is_weight_locked ? locked_weight_g : raw_val;
+        tare_sum += raw_no_tare;
+        if (++tare_cnt >= TARE_SAMPLES)
+        {
+            weight_zero_g = tare_sum / (float)TARE_SAMPLES;
+            tare_done     = 1;
+        }
+        current_weight_g = 0.0f;
+        return;
     }
+
+    float raw_val = raw_no_tare - weight_zero_g;
+    Weight_ProcessLogic(raw_val);
+    current_weight_g = is_weight_locked ? locked_weight_g : raw_val;
 }
 /* ============================================================================
  * KH?I 3: NHI?M V? & V NG CUA (STATE MACHINE + FEEDFORWARD)
@@ -411,11 +445,11 @@ static void Weight_Step_100ms(void)
 //#define CURVE1_FF_RPM           6.9f     // Feedforward l i cho Cua 1
 //#define CURVE2_FF_RPM           7.8f     // Feedforward l i cho Cua 2
 // --- Feedforward Cua 1 & Cua 2 tách riêng theo tải ---
-#define CURVE1_FF_1KG_RPM      	11.5f   // Giữ nguyên mức 1kg đang chạy ổn 							//6.9
-#define CURVE1_FF_2KG_RPM       11.5f    // Tăng nhẹ cho tải 2kg (thử 7.8 -> 8.5)				//8.0
+#define CURVE1_FF_1KG_RPM      	13.5f   // Giữ nguyên mức 1kg đang chạy ổn 							//6.9 //11.5
+#define CURVE1_FF_2KG_RPM       14.0f    // Tăng nhẹ cho tải 2kg (thử 7.8 -> 8.5)				//8.0 //11.5
 
-#define CURVE2_FF_1KG_RPM       12.0f    // Giữ nguyên mức 1kg đang chạy ổn							//7.8
-#define CURVE2_FF_2KG_RPM       9.5f    // Tăng nhẹ cho tải 2kg (thử 8.5 -> 9.5)				//8.4
+#define CURVE2_FF_1KG_RPM       12.5f    // Giữ nguyên mức 1kg đang chạy ổn							//7.8
+#define CURVE2_FF_2KG_RPM       12.5f    // Tăng nhẹ cho tải 2kg (thử 8.5 -> 9.5)				//8.4
 
 #define END_SLOW_MM             4200.0f  // B?t d?u gi?m t?c v? d ch
 #define END_ARM_MM              4300.0f  // B?t d?u cho ph p ph t hi?n h?t line
@@ -423,7 +457,7 @@ static void Weight_Step_100ms(void)
 #define END_PAUSE_TICKS     75      // 75 x 2ms = 150ms phanh đứng trước khi lùi
 #define END_BACK_DUTY       -18.0f  // %PWM lùi chậm (đủ thắng ma sát tải 2kg, chỉnh 22-30 tùy thực tế)
 #define END_BACK_MAX_MM     150.0f  // Quãng đường lùi tối đa an toàn nếu lỡ không gặp đen (mm)
-#define END_BACK_OFFSET_MM  12.0f   // Đoạn encoder nhỏ lùi thêm sau khi chạm mép đen (mm)
+#define END_BACK_OFFSET_MM   34.0f   // Đoạn encoder nhỏ lùi thêm sau khi chạm mép đen (mm)
 
 #define CALIB_WIGGLE_DUTY       30.0f   // %PWM lắc qua lại (chỉnh 20-26 tùy độ trơn mặt sân)
 #define CALIB_WIGGLE_TICKS      500     // 200 x 2ms = 400ms đổi chiều 1 lần
@@ -519,7 +553,7 @@ static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
 				if (!in_curve)
 						alpha_ff = 0.08f;
 				else if (s_from_load >= CURVE2_START_MM)
-						alpha_ff = 0.032f;                               // Cua 2 giữ nguyên 0.025
+						alpha_ff = 0.025f;          //0.032                     // Cua 2 giữ nguyên 0.025
 				else
 						alpha_ff = (ff_zone != 0.0f) ? 0.024f : 0.008f;  // Cua 1: bơm nhanh, nhả chậm
         curve_ff += alpha_ff * (ff_tgt - curve_ff);
@@ -692,38 +726,66 @@ static void Mission_Step_2ms(void)
 				}
 				return;
 		}
-//    if (!calib_completed)
-//    {
-//        calib_completed = RPR220_Calibrate_Process(adc_sensor);
-//        Motor_Brake();
-//        Encoder_Update_2ms();
-//        if (calib_completed) Encoder_Reset();
-//        return;
-//    }
+
+//		if (!calib_completed)
+//		{
+//				static uint16_t wiggle_cnt = CALIB_WIGGLE_TICKS / 2;
+//				static int8_t   wiggle_dir = 1;
+
+//				calib_completed = RPR220_Calibrate_Process(adc_sensor);
+
+//				if (++wiggle_cnt >= CALIB_WIGGLE_TICKS)
+//				{
+//						wiggle_cnt = 0;
+//						wiggle_dir = -wiggle_dir;
+//				}
+//				Motor_SetDuty(wiggle_dir * CALIB_WIGGLE_DUTY, -wiggle_dir * CALIB_WIGGLE_DUTY);
+
+//				Encoder_Update_2ms();
+//				if (calib_completed)
+//				{
+//						wiggle_cnt = 0;
+//						Motor_Brake();
+//						Encoder_Reset();
+//						mission = ST_WAIT_START;    // Calib xong -> đứng chờ bấm START
+//				}
+//				return;
+//		}
 		if (!calib_completed)
-		{
-				static uint16_t wiggle_cnt = CALIB_WIGGLE_TICKS / 2;
-				static int8_t   wiggle_dir = 1;
+			{
+					static uint16_t wiggle_cnt = CALIB_WIGGLE_TICKS / 2;
+					static int8_t   wiggle_dir = 1;
+					static uint8_t  cal_tx_div = 0;
 
-				calib_completed = RPR220_Calibrate_Process(adc_sensor);
+					calib_completed = RPR220_Calibrate_Process(adc_sensor);
 
-				if (++wiggle_cnt >= CALIB_WIGGLE_TICKS)
-				{
-						wiggle_cnt = 0;
-						wiggle_dir = -wiggle_dir;
-				}
-				Motor_SetDuty(wiggle_dir * CALIB_WIGGLE_DUTY, -wiggle_dir * CALIB_WIGGLE_DUTY);
+					if (++wiggle_cnt >= CALIB_WIGGLE_TICKS)
+					{
+							wiggle_cnt = 0;
+							wiggle_dir = -wiggle_dir;
+					}
+					Motor_SetDuty(wiggle_dir * CALIB_WIGGLE_DUTY, -wiggle_dir * CALIB_WIGGLE_DUTY);
 
-				Encoder_Update_2ms();
-				if (calib_completed)
-				{
-						wiggle_cnt = 0;
-						Motor_Brake();
-						Encoder_Reset();
-						mission = ST_WAIT_START;    // Calib xong -> đứng chờ bấm START
-				}
-				return;
-		}
+					Encoder_Update_2ms();
+
+					// Gửi Raw ADC lên MATLAB mỗi 40ms trong lúc calib
+					if (++cal_tx_div >= 20)
+					{
+							cal_tx_div = 0;
+							tx_ready = 1;
+					}
+
+					if (calib_completed)
+					{
+							wiggle_cnt = 0;
+							cal_tx_div = 0;
+							tx_ready   = 0;
+							Motor_Brake();
+							Encoder_Reset();
+							mission = ST_WAIT_START;
+					}
+					return;
+			}
 
     // 2. C?p nh?t qu ng du?ng & sai s? c?m bi?n
     Encoder_Update_2ms();
@@ -819,7 +881,7 @@ static void Mission_Step_2ms(void)
 						else if (s > CURVE1_END_MM && s < FORK_MIN_MM && !edge_latched)
 								kp_scale = 1.3f;
 						else if (s > CURVE2_END_MM)
-								kp_scale = 1.8f;
+								kp_scale = 1.5f;
 						
 //						else if (s >= EDGE_OFF_MM && s < CURVE2_START_MM)
 //                kp_scale = 0.8f;
@@ -945,7 +1007,7 @@ static void Mission_Step_2ms(void)
 #define TELEMETRY_BUF_SIZE      128
 #define CMD_RESET_CHAR          'R'
 #define CMD_STOP_CHAR           'S'
-#define CMD_START_CHAR 					'G'
+#define CMD_START_CHAR 					'F'
 
 
 //volatile uint8_t tx_ready = 0;                 // C? do Kh?i 3 b?t m?i 40 ms
@@ -989,11 +1051,20 @@ static void Telemetry_Send_40ms(void)
 {
     if (!tx_ready) return;
 
-    // Ch? g?i khi UART d  truy?n xong g i tru?c (tr nh ghi d  tx_buffer)
+    // Phải kiểm tra UART rảnh và xóa cờ tx_ready TRƯỚC nhánh calib
     if (huart1.gState != HAL_UART_STATE_READY) return;
     tx_ready = 0;
 
-    // 1. T ch ph?n nguy n & 1 ch? s? th?p ph n c?a RPM
+    if (!calib_completed)
+    {
+        int len = sprintf(tx_buffer, "CAL,%u,%u,%u,%u,%u\n",
+                          adc_sensor[0], adc_sensor[1], adc_sensor[2],
+                          adc_sensor[3], adc_sensor[4]);
+        HAL_UART_Transmit_IT(&huart1, (uint8_t *)tx_buffer, len);
+        return;
+    }
+
+    // 1. Tach phan nguyen & 1 chu so thap phan cua RPM
     int l_int  = (int)rpm_L;
     int l_frac = (int)((rpm_L - l_int) * 10.0f + 0.5f);
     if (l_frac >= 10) { l_int++; l_frac = 0; }
@@ -1002,7 +1073,7 @@ static void Telemetry_Send_40ms(void)
     int r_frac = (int)((rpm_R - r_int) * 10.0f + 0.5f);
     if (r_frac >= 10) { r_int++; r_frac = 0; }
 
-    // 2. T ch ph?n nguy n & th?p ph n c?a l?nh l i u_steer
+    // 2. Tach phan nguyen & thap phan cua lenh lai u_steer
     int st_int  = (int)u_steer;
     int st_frac = (int)((u_steer - (float)st_int) * 10.0f);
     if (st_frac < 0) st_frac = -st_frac;
@@ -1011,8 +1082,8 @@ static void Telemetry_Send_40ms(void)
     int16_t err_01mm = RPR220_Error_To_01mm(line_pos_error);
     int     b_stat   = (int)mission + 10 * (int)edge_active + 100 * (int)in_curve;
 
-    // S1,S2,S3,S4,S5,Err,Pack,B_Stat,Steer,Weight,RPM_L,RPM_R,Dist,Err_01mm\n
-    int len = sprintf(tx_buffer, "%u,%u,%u,%u,%u,%d,%d,%d,%d.%d,%d,%d.%d,%d.%d,%d,%d\n",
+    // 14 cot cu + 5 cot Raw ADC (cot 15..19)
+    int len = sprintf(tx_buffer, "%u,%u,%u,%u,%u,%d,%d,%d,%d.%d,%d,%d.%d,%d.%d,%d,%d,%u,%u,%u,%u,%u\n",
                       sensor_norm[0], sensor_norm[1], sensor_norm[2],
                       sensor_norm[3], sensor_norm[4],
                       line_pos_error,
@@ -1023,12 +1094,12 @@ static void Telemetry_Send_40ms(void)
                       l_int, l_frac,
                       r_int, r_frac,
                       (int)dist_dbg,
-                      err_01mm);
+                      err_01mm,
+                      adc_sensor[0], adc_sensor[1], adc_sensor[2],
+                      adc_sensor[3], adc_sensor[4]);
 
-    // G?i kh ng ch?n CPU (Non-blocking) d? kh ng l m tr? v ng di?u khi?n 2ms
     HAL_UART_Transmit_IT(&huart1, (uint8_t *)tx_buffer, len);
 }
-
 /* ============================================================================
  * NG?T TIMER 1 (CH? B?T C? 2ms, KH NG X? L  T NH TO N)
  * ============================================================================ */
@@ -1094,7 +1165,7 @@ int main(void)
 		HAL_ADCEx_Calibration_Start(&hadc1);
 		HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_sensor, NUM_SENSORS);
 		HX711_Init(420.0f); // H? s? scale t?m th?i 420.0f
-		HX711_Tare(15);     // L?y 15 m?u trung b?nh d? kh?a m?c 0g
+		//HX711_Tare(15);     // L?y 15 m?u trung b?nh d? kh?a m?c 0g
 		// 4. X?a c? ng?t v? b?t ng?t d?nh th?i 2ms tr?n TIM1
 		__HAL_TIM_CLEAR_IT(&htim1, TIM_IT_UPDATE);
 		HAL_TIM_Base_Start_IT(&htim1);
@@ -1117,7 +1188,7 @@ int main(void)
         Mission_Step_2ms();
     }
 
-    Weight_Step_100ms();
+    Weight_Step_100ms(mission == ST_WAIT_LOAD);
     Telemetry_Send_40ms();
 		}
   /* USER CODE END 3 */
@@ -1379,7 +1450,7 @@ static void MX_TIM3_Init(void)
   sConfig.IC2Polarity = TIM_ICPOLARITY_RISING;
   sConfig.IC2Selection = TIM_ICSELECTION_DIRECTTI;
   sConfig.IC2Prescaler = TIM_ICPSC_DIV1;
-  sConfig.IC2Filter = 8;
+  sConfig.IC2Filter = 0;
   if (HAL_TIM_Encoder_Init(&htim3, &sConfig) != HAL_OK)
   {
     Error_Handler();
