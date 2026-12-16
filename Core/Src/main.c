@@ -389,6 +389,50 @@ static float   tare_sum      = 0.0f;
 static uint8_t tare_cnt      = 0;
 static uint8_t tare_done     = 0;
 
+// Đổi thành 1 để đo calib cân (xe đứng yên), đo xong đổi lại 0 để chạy bình thường
+#define CALIB_LOADCELL_MODE   0
+
+#if CALIB_LOADCELL_MODE
+static void Loadcell_Calib_Step_100ms(void)
+{
+    if (HAL_GetTick() - last_hx711_tick < WEIGHT_POLL_MS) return;
+    last_hx711_tick = HAL_GetTick();
+
+    if (!HX711_IsReady()) return;
+
+    float raw_no_tare = HX711_GetGram(1);
+
+    // Tự trừ bì 5 mẫu đầu (0.5s) lúc bàn cân trống
+    if (!tare_done)
+    {
+        tare_sum += raw_no_tare;
+        if (++tare_cnt >= TARE_SAMPLES)
+        {
+            weight_zero_g = tare_sum / (float)TARE_SAMPLES;
+            tare_done     = 1;
+        }
+        return;
+    }
+
+    float raw_val = raw_no_tare - weight_zero_g;
+
+    // Quy đổi ngược ra xung ADC (khớp scale 420.0f) & tách 1 số thập phân cho gram
+    int32_t adc_raw  = (int32_t)(raw_no_tare * 420.0f);
+    int32_t adc_tare = (int32_t)(raw_val * 420.0f);
+
+    int32_t w_x10    = (int32_t)(raw_val * 10.0f + (raw_val >= 0.0f ? 0.5f : -0.5f));
+    const char *sg   = (w_x10 < 0) ? "-" : "";
+    int32_t w_abs    = (w_x10 < 0) ? -w_x10 : w_x10;
+
+    if (huart1.gState == HAL_UART_STATE_READY)
+    {
+        int len = sprintf(tx_buffer, "W,%ld,%ld,%s%ld.%ld\n",
+                          (long)adc_raw, (long)adc_tare, sg,
+                          (long)(w_abs / 10), (long)(w_abs % 10));
+        HAL_UART_Transmit_IT(&huart1, (uint8_t *)tx_buffer, len);
+    }
+}
+#endif
 static void Weight_Step_100ms(uint8_t enable)
 {
     if (!enable) return;
@@ -596,118 +640,6 @@ static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
         if (*steer_rpm < -MAX_STEER_RPM) *steer_rpm = -MAX_STEER_RPM;
     }
 }
-//static void Mission_UpdateCurveAndRamp(float s_from_load, uint8_t drive,
-//                                       float *rpm_target, float *steer_rpm)
-//{
-//    // 1. Cửa sổ quãng đường chỉ đóng vai trò cho phép (điều kiện áp chót)
-//    uint8_t in_c1_win = (mission == ST_RUN_TO_END) && !edge_active &&
-//                        (s_from_load >= CURVE1_START_MM) && (s_from_load <= CURVE1_END_MM);
-
-//    uint8_t in_c2_win = (mission == ST_RUN_TO_END) && !edge_active &&
-//                        (s_from_load >= CURVE2_START_MM) && (s_from_load <= CURVE2_END_MM);
-
-//    // 2. Lấy cảm hứng từ Cua 2: cảm biến mắt cận biên/biên quyết định kích hoạt & chiều FF
-//    float ff_c1 = (detected_package == PACKAGE_2KG) ? CURVE1_FF_2KG_RPM : CURVE1_FF_1KG_RPM;
-//    float ff_c2 = (detected_package == PACKAGE_2KG) ? CURVE2_FF_2KG_RPM : CURVE2_FF_1KG_RPM;
-
-//    float   ff_zone    = 0.0f;
-//    uint8_t sensor_cue = 0;
-
-//    if (in_c1_win)
-//    {
-//        if (sensor_norm[0] > 300 || sensor_norm[1] > 300)
-//        {
-//            ff_zone    =  ff_c1;
-//            sensor_cue = 1;
-//        }
-//        else if (sensor_norm[3] > 300 || sensor_norm[4] > 300)
-//        {
-//            ff_zone    = -ff_c1;
-//            sensor_cue = 1;
-//        }
-//    }
-//    else if (in_c2_win)
-//    {
-//        if (sensor_norm[0] > 350 || sensor_norm[1] > 350)
-//        {
-//            ff_zone    =  ff_c2;
-//            sensor_cue = 1;
-//        }
-//        else if (sensor_norm[3] > 350 || sensor_norm[4] > 350)
-//        {
-//            ff_zone    = -ff_c2;
-//            sensor_cue = 1;
-//        }
-//    }
-
-//    // Giữ in_curve thêm ~160ms (80 nhịp x 2ms) sau khi mắt nhả để tránh nhấp nháy
-//    static uint8_t hold_cnt = 0;
-//    if (drive && (in_c1_win || in_c2_win) && sensor_cue)
-//    {
-//        hold_cnt = 80;
-//        in_curve = 1;
-//    }
-//    else if (drive && (in_c1_win || in_c2_win) && hold_cnt > 0)
-//    {
-//        hold_cnt--;
-//        in_curve = 1;
-//    }
-//    else
-//    {
-//        hold_cnt = 0;
-//        in_curve = 0;
-//        ff_zone  = 0.0f;
-//    }
-
-//    // --- TỪ ĐÂY TRỞ XUỐNG GIỮ NGUYÊN NHƯ CŨ ---
-//    float ff_tgt = (drive && in_curve) ? ff_zone : 0.0f;
-//    static float curve_ff = 0.0f;
-
-//    if (!drive || edge_active)
-//    {
-//        curve_ff = 0.0f;   // Khóa sạch FF khi dừng hoặc đang bám mép
-//    }
-//    else
-//    {
-//        float alpha_ff = (!in_curve) ? 0.08f : ((s_from_load >= CURVE2_START_MM) ? 0.025f : 0.004f);
-//        curve_ff += alpha_ff * (ff_tgt - curve_ff);
-//        if (!in_curve && curve_ff < 0.05f && curve_ff > -0.05f) curve_ff = 0.0f;
-//    }
-
-//    // 3. Ramp tốc độ mượt trước Cua 1 & sau Cua 2
-//    if (drive && mission == ST_RUN_TO_END && s_from_load >= 200.0f && s_from_load < CURVE1_START_MM)
-//    {
-//        float ratio  = (s_from_load - 200.0f) / (CURVE1_START_MM - 200.0f);
-//        float v_ramp = BASE_RPM - ratio * (BASE_RPM - CURVE_RPM);
-//        if (*rpm_target > v_ramp) *rpm_target = v_ramp;
-//    }
-//    if (drive && mission == ST_RUN_TO_END &&
-//        s_from_load > CURVE2_END_MM && s_from_load < (CURVE2_END_MM + 300.0f))
-//    {
-//        float ratio  = (s_from_load - CURVE2_END_MM) / 300.0f;
-//        float v_ramp = CURVE_RPM + ratio * (BASE_RPM - CURVE_RPM);
-//        if (*rpm_target > v_ramp) *rpm_target = v_ramp;
-//    }
-
-//    // 4. Kẹp trần tốc độ trong cua & bám mép
-//    if (drive && (in_curve || edge_active ||
-//        (mission == ST_RUN_TO_END && s_from_load >= CURVE1_START_MM && s_from_load <= EDGE_OFF_MM)))
-//    {
-//        if (*rpm_target > CURVE_RPM) *rpm_target = CURVE_RPM;
-//    }
-//    if (drive && edge_active)
-//    {
-//        if (*rpm_target > EDGE_RPM) *rpm_target = EDGE_RPM;
-//    }
-
-//    // 5. Cộng FF vào lệnh lái và kẹp trần MAX_STEER_RPM
-//    if (drive)
-//    {
-//        *steer_rpm += curve_ff;
-//        if (*steer_rpm >  MAX_STEER_RPM) *steer_rpm =  MAX_STEER_RPM;
-//        if (*steer_rpm < -MAX_STEER_RPM) *steer_rpm = -MAX_STEER_RPM;
-//    }
-//}
 volatile uint8_t emergency_stop = 0;
 volatile uint8_t start_cmd_received = 0;
 static void Mission_Step_2ms(void)
@@ -1180,16 +1112,21 @@ int main(void)
     /* USER CODE BEGIN 3 */
 			// -------------------------------------------------------------
 			// --- NHAN LENH RESET TU MATLAB ('R') ---
-			Telemetry_CheckCmd();
+			#if CALIB_LOADCELL_MODE
+    Motor_Brake();
+    Loadcell_Calib_Step_100ms();
+			#else
+					Telemetry_CheckCmd();
 
-    if (flag_2ms)
-    {
-        flag_2ms = 0;
-        Mission_Step_2ms();
-    }
+					if (flag_2ms)
+					{
+							flag_2ms = 0;
+							Mission_Step_2ms();
+					}
 
-    Weight_Step_100ms(mission == ST_WAIT_LOAD);
-    Telemetry_Send_40ms();
+					Weight_Step_100ms(mission == ST_WAIT_LOAD);
+					Telemetry_Send_40ms();
+			#endif
 		}
   /* USER CODE END 3 */
 }
